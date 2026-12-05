@@ -63,6 +63,58 @@ describe('Core Lexical content normalization', () => {
     expect(original.root.children[1]).toMatchObject({ type: 'chart' })
   })
 
+  it.each([
+    ['slope', {}, 'fix: before: 111, after: 281'],
+    ['treemap', { group: 'area' }, 'fix [runtime]: before: 111'],
+    ['sunburst', { group: 'area' }, 'fix [runtime]: before: 111'],
+    ['waffle', {}, 'fix: before: 111'],
+    ['split', {}, 'fix: before: 111'],
+    ['radar', { normalize: true }, 'fix: before: 111, after: 281'],
+    [
+      'beeswarm',
+      { group: 'area', refs: [{ label: 'Target', y: 100 }] },
+      'fix [runtime]: before: 111',
+    ],
+  ])(
+    'preserves the surrounding prose for a Core 18.3.0 %s chart',
+    (type, options, row) => {
+      const paragraph = (text: string) => ({
+        children: [{ text, type: 'text', version: 1 }],
+        type: 'paragraph',
+        version: 1,
+      })
+      const spec = {
+        version: 1,
+        type,
+        x: 'category',
+        series: ['slope', 'radar'].includes(type)
+          ? [{ key: 'before' }, { key: 'after' }]
+          : [{ key: 'before' }],
+        data: [
+          { category: 'feat', area: 'editor', before: 217, after: 389 },
+          { category: 'fix', area: 'runtime', before: 111, after: 281 },
+          { category: 'docs', before: 0, after: 8 },
+        ],
+        ...options,
+      }
+      const source = state([
+        paragraph('Before the chart'),
+        { type: 'chart', version: 1, spec: JSON.stringify(spec) },
+        paragraph('After the chart'),
+      ])
+      const editor = createEditor({ nodes: [QuoteNode] })
+      const rendered = editor.parseEditorState(normalizeLexicalContent(source))
+      const text = rendered.read(() => $getRoot().getTextContent())
+      expect(text).not.toContain('Chart data unavailable')
+      expect(text.indexOf(row)).toBeGreaterThan(
+        text.indexOf('Before the chart'),
+      )
+      expect(text.indexOf('After the chart')).toBeGreaterThan(text.indexOf(row))
+      expect(text).toContain('docs: before: 0')
+      if (type === 'beeswarm') expect(text).toContain('Reference: Target: 100')
+    },
+  )
+
   it.each(['{', 'null', '{"version":2}', ' '.repeat(256_001)])(
     'keeps malformed or unsupported chart blocks local (%#)',
     (spec) => {

@@ -29,12 +29,26 @@ const createParagraphNode = (text: string): JsonObject => ({
 const getString = (value: unknown) =>
   typeof value === 'string' ? value.trim() : ''
 
-const chartTypes = new Set(['area', 'bar', 'line', 'pie', 'scatter'])
+const chartTypes = new Set([
+  'area',
+  'bar',
+  'line',
+  'pie',
+  'scatter',
+  'slope',
+  'treemap',
+  'waffle',
+  'split',
+  'radar',
+  'beeswarm',
+  'sunburst',
+])
 const prefixUnits = new Set(['$', '¥', '€', '£'])
 const attachedUnits = new Set(['%', '×', 'x'])
 const maxChartSpecLength = 256_000
 const maxChartRows = 50
 const maxChartSeries = 12
+const maxChartReferences = 12
 
 const chartText = (value: unknown) => getString(value).slice(0, 120)
 
@@ -86,6 +100,8 @@ function chartFallback(node: JsonObject): JsonObject {
     ]
   })
   const { x } = spec
+  const groupKey = typeof spec.group === 'string' ? spec.group : ''
+  const refs = Array.isArray(spec.refs) ? spec.refs : []
   const rows = spec.data.slice(0, maxChartRows).filter(isJsonObject)
   if (series.length === 0 || (spec.data.length > 0 && rows.length === 0))
     return fallback
@@ -100,15 +116,40 @@ function chartFallback(node: JsonObject): JsonObject {
   if (subtitle) children.push(createParagraphNode(subtitle))
   if (spec.data.length === 0) children.push(createParagraphNode('No data yet'))
   for (const row of rows) {
+    const group =
+      groupKey && groupKey !== x && Object.hasOwn(row, groupKey)
+        ? chartValue(row, groupKey)
+        : ''
+    const category = chartValue(row, x)
+    const rowLabel =
+      group && group !== '—' ? `${category} [${group}]` : category
     children.push(
       createParagraphNode(
-        `${chartValue(row, x)}: ${series
+        `${rowLabel}: ${series
           .map(({ key, label }) => `${label}: ${chartValue(row, key, unit)}`)
           .join(', ')}`,
       ),
     )
   }
-  if (spec.data.length > maxChartRows || spec.series.length > maxChartSeries)
+  for (const ref of refs.slice(0, maxChartReferences)) {
+    if (
+      !isJsonObject(ref) ||
+      typeof ref.y !== 'number' ||
+      !Number.isFinite(ref.y)
+    )
+      continue
+    const label = chartText(ref.label)
+    children.push(
+      createParagraphNode(
+        `Reference: ${label ? `${label}: ` : ''}${chartValue(ref, 'y', unit)}`,
+      ),
+    )
+  }
+  if (
+    spec.data.length > maxChartRows ||
+    spec.series.length > maxChartSeries ||
+    refs.length > maxChartReferences
+  )
     children.push(createParagraphNode('Chart data truncated'))
   if (note) children.push(createParagraphNode(note))
   if (source) children.push(createParagraphNode(`Source: ${source}`))
