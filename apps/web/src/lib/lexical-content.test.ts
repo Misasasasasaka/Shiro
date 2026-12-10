@@ -226,6 +226,48 @@ describe('Core Lexical content normalization', () => {
     },
   )
 
+  it.each(['bar', 'line', 'area', 'pie'])(
+    'keeps Core 18.4.2 actual and forecast values distinct for %s charts',
+    (type) => {
+      const spec = {
+        data: [
+          { period: 'Week 1', usage: 73, cost: 3 },
+          { period: 2, usage: 21, cost: 2 },
+          { period: 'Week 3', usage: 10, cost: 1 },
+        ],
+        forecast: {
+          'Week 1': null,
+          '2': { usage: 96, cost: '7', unknown: 888 },
+          'Week 3': { usage: 0, cost: -2 },
+          missing: { usage: 999 },
+        },
+        format: { unit: '%' },
+        series: [{ key: 'usage' }, { key: 'cost' }],
+        type,
+        version: 1,
+        x: 'period',
+      }
+      const editor = createEditor({ nodes: [QuoteNode] })
+      const normalized = editor.parseEditorState(
+        normalizeLexicalContent(
+          state([{ spec: JSON.stringify(spec), type: 'chart', version: 1 }]),
+        ),
+      )
+      const text = normalized.read(() => $getRoot().getTextContent())
+      expect(text).toContain('Week 1: usage: 73%, cost: 3%')
+      expect(text).not.toMatch(/888|999|forecast: 7%/)
+      if (type === 'pie') {
+        expect(text).toContain('2: usage: 21%, cost: 2%')
+        expect(text).not.toContain('forecast:')
+      } else {
+        expect(text).toContain('2: usage: 21% (forecast: 96%), cost: 2%')
+        expect(text).toContain(
+          'Week 3: usage: 10% (forecast: 0%), cost: 1% (forecast: −2%)',
+        )
+      }
+    },
+  )
+
   it('preserves rich quote children and attribution with built-in nodes', () => {
     const normalized = normalizeLexicalContent(
       state([
