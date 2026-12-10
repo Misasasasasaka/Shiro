@@ -81,6 +81,11 @@ function chartForecastRow(
   if (isJsonObject(values)) return values
 }
 
+function hasChartForecast(projection: JsonObject, key: string): boolean {
+  const value = Object.hasOwn(projection, key) ? projection[key] : undefined
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
 function chartFallback(node: JsonObject): JsonObject {
   const fallback = createParagraphNode('Chart data unavailable')
   if (node.version !== 1 || typeof node.spec !== 'string') return fallback
@@ -120,6 +125,24 @@ function chartFallback(node: JsonObject): JsonObject {
   const groupKey = typeof spec.group === 'string' ? spec.group : ''
   const refs = Array.isArray(spec.refs) ? spec.refs : []
   const rows = spec.data.slice(0, maxChartRows).filter(isJsonObject)
+  // Preserve one slot for the last forecast-bearing period, even when the
+  // leading rows fill the text fallback's display budget.
+  if (series.length > 0 && isJsonObject(forecast)) {
+    for (let index = spec.data.length - 1; index >= maxChartRows; index--) {
+      const row: unknown = spec.data[index]
+      if (!isJsonObject(row)) continue
+      const projection = chartForecastRow(forecast, row, x)
+      if (
+        !projection ||
+        !series.some(({ key }) => hasChartForecast(projection, key))
+      ) {
+        continue
+      }
+      if (rows.length === maxChartRows) rows.pop()
+      rows.push(row)
+      break
+    }
+  }
   if (series.length === 0 || (spec.data.length > 0 && rows.length === 0))
     return fallback
 
@@ -146,9 +169,7 @@ function chartFallback(node: JsonObject): JsonObject {
         `${rowLabel}: ${series
           .map(({ key, label }) => {
             const actual = `${label}: ${chartValue(row, key, unit)}`
-            if (!projection || !Object.hasOwn(projection, key)) return actual
-            const value = projection[key]
-            return typeof value === 'number' && Number.isFinite(value)
+            return projection && hasChartForecast(projection, key)
               ? `${actual} (forecast: ${chartValue(projection, key, unit)})`
               : actual
           })
