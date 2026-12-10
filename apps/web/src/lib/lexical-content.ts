@@ -43,6 +43,7 @@ const chartTypes = new Set([
   'beeswarm',
   'sunburst',
 ])
+const forecastChartTypes = new Set(['bar', 'line', 'area'])
 const prefixUnits = new Set(['$', '¥', '€', '£'])
 const attachedUnits = new Set(['%', '×', 'x'])
 const maxChartSpecLength = 256_000
@@ -65,6 +66,19 @@ function chartValue(row: JsonObject, key: string, unit = ''): string {
   const number = `${sign}${magnitude}`
   if (attachedUnits.has(unit)) return `${number}${unit}`
   return `${number} ${unit}`
+}
+
+function chartForecastRow(
+  forecast: unknown,
+  row: JsonObject,
+  x: string,
+): JsonObject | undefined {
+  if (!isJsonObject(forecast) || !Object.hasOwn(row, x)) return
+  const label = row[x]
+  if (typeof label !== 'string' && typeof label !== 'number') return
+  const key = String(label)
+  const values = Object.hasOwn(forecast, key) ? forecast[key] : undefined
+  if (isJsonObject(values)) return values
 }
 
 function chartFallback(node: JsonObject): JsonObject {
@@ -100,6 +114,9 @@ function chartFallback(node: JsonObject): JsonObject {
     ]
   })
   const { x } = spec
+  const forecast = forecastChartTypes.has(getString(spec.type))
+    ? spec.forecast
+    : undefined
   const groupKey = typeof spec.group === 'string' ? spec.group : ''
   const refs = Array.isArray(spec.refs) ? spec.refs : []
   const rows = spec.data.slice(0, maxChartRows).filter(isJsonObject)
@@ -123,10 +140,18 @@ function chartFallback(node: JsonObject): JsonObject {
     const category = chartValue(row, x)
     const rowLabel =
       group && group !== '—' ? `${category} [${group}]` : category
+    const projection = chartForecastRow(forecast, row, x)
     children.push(
       createParagraphNode(
         `${rowLabel}: ${series
-          .map(({ key, label }) => `${label}: ${chartValue(row, key, unit)}`)
+          .map(({ key, label }) => {
+            const actual = `${label}: ${chartValue(row, key, unit)}`
+            if (!projection || !Object.hasOwn(projection, key)) return actual
+            const value = projection[key]
+            return typeof value === 'number' && Number.isFinite(value)
+              ? `${actual} (forecast: ${chartValue(projection, key, unit)})`
+              : actual
+          })
           .join(', ')}`,
       ),
     )
