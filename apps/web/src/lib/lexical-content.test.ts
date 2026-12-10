@@ -268,6 +268,62 @@ describe('Core Lexical content normalization', () => {
     },
   )
 
+  it.each([
+    [50, 'line', { 'Week 50': { usage: 96 } }, 50],
+    [51, 'bar', { 'Week 51': { usage: 96 } }, 51],
+    [
+      52,
+      'area',
+      {
+        'Week 51': { usage: 96 },
+        'Week 52': { cost: 99, usage: 'invalid' },
+      },
+      51,
+    ],
+    [51, 'line', { 'Week 51': { usage: 'invalid' } }, null],
+    [51, 'pie', { 'Week 51': { usage: 96 } }, null],
+  ])(
+    'keeps the latest valid forecast within the 50-row display cap (%#)',
+    (count, type, forecast, projectedWeek) => {
+      const spec = {
+        data: Array.from({ length: count }, (_, index) => ({
+          period: `Week ${index + 1}`,
+          usage: 21,
+        })),
+        forecast,
+        format: { unit: '%' },
+        series: [{ key: 'usage' }],
+        type,
+        version: 1,
+        x: 'period',
+      }
+      const original = state([
+        { spec: JSON.stringify(spec), type: 'chart', version: 1 },
+      ])
+      const editor = createEditor({ nodes: [QuoteNode] })
+      const normalized = editor.parseEditorState(
+        normalizeLexicalContent(original),
+      )
+      const text = normalized.read(() => $getRoot().getTextContent())
+      expect(text.match(/Week \d+: usage:/g)).toHaveLength(50)
+      expect(text).toContain('Week 49: usage: 21%')
+      expect(text.includes('Chart data truncated')).toBe(count > 50)
+      if (projectedWeek) {
+        const forecastRow = `Week ${projectedWeek}: usage: 21% (forecast: 96%)`
+        expect(text.indexOf(forecastRow)).toBeGreaterThan(
+          text.indexOf('Week 49: usage: 21%'),
+        )
+        if (projectedWeek > 50) {
+          expect(text).not.toContain('Week 50: usage:')
+        }
+      } else {
+        expect(text).toContain('Week 50: usage: 21%')
+        expect(text).not.toContain('forecast:')
+      }
+      expect(text).not.toContain('Week 52: usage:')
+    },
+  )
+
   it('preserves rich quote children and attribution with built-in nodes', () => {
     const normalized = normalizeLexicalContent(
       state([
