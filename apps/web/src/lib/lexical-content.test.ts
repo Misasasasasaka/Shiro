@@ -226,6 +226,71 @@ describe('Core Lexical content normalization', () => {
     },
   )
 
+  it('keeps waterfall intervals, lanes and repeated titles in data order', () => {
+    const spec = {
+      data: [
+        { name: 'Build', id: 'a', worker: 0, start: 0, end: 15 },
+        { name: 'Build', id: 'b', worker: 'B', start: 20, end: null },
+        { name: 'Observe', id: 'c', worker: 'B', start: 21 },
+      ],
+      format: { unit: 'ms' },
+      lane: 'worker',
+      rowKey: 'id',
+      series: [
+        { key: 'start', label: 'From' },
+        { key: 'end', label: 'To' },
+      ],
+      type: 'waterfall',
+      version: 1,
+      x: 'name',
+    }
+    const editor = createEditor({ nodes: [QuoteNode] })
+    const normalized = editor.parseEditorState(
+      normalizeLexicalContent(
+        state([{ spec: JSON.stringify(spec), type: 'chart', version: 1 }]),
+      ),
+    )
+    const text = normalized.read(() => $getRoot().getTextContent())
+    const completed = 'Build [0]: From: 0 ms, To: 15 ms'
+    const unfinished = 'Build [B]: From: 20 ms, To: unfinished'
+    expect(text).toContain(completed)
+    expect(text.indexOf(unfinished)).toBeGreaterThan(text.indexOf(completed))
+    expect(text).toContain('Observe [B]: From: 21 ms, To: —')
+  })
+
+  it('caps waterfall text fallback at 50 rows and rejects an incomplete series', () => {
+    const spec = {
+      data: Array.from({ length: 51 }, (_, index) => ({
+        name: `Row ${index + 1}`,
+        start: index,
+        end: index + 1,
+      })),
+      series: [{ key: 'start' }, { key: 'end' }],
+      type: 'waterfall',
+      version: 1,
+      x: 'name',
+    }
+    const editor = createEditor({ nodes: [QuoteNode] })
+    const render = (config: typeof spec) =>
+      editor
+        .parseEditorState(
+          normalizeLexicalContent(
+            state([
+              { spec: JSON.stringify(config), type: 'chart', version: 1 },
+            ]),
+          ),
+        )
+        .read(() => $getRoot().getTextContent())
+    const text = render(spec)
+    expect(text.match(/Row \d+: start:/g)).toHaveLength(50)
+    expect(text).toContain('Row 50:')
+    expect(text).not.toContain('Row 51:')
+    expect(text).toContain('Chart data truncated')
+    expect(render({ ...spec, series: [{ key: 'start' }] })).toBe(
+      'Chart data unavailable',
+    )
+  })
+
   it.each(['bar', 'line', 'area', 'pie'])(
     'keeps Core 18.4.2 actual and forecast values distinct for %s charts',
     (type) => {

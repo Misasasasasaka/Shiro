@@ -42,6 +42,7 @@ const chartTypes = new Set([
   'radar',
   'beeswarm',
   'sunburst',
+  'waterfall',
 ])
 const forecastChartTypes = new Set(['bar', 'line', 'area'])
 const prefixUnits = new Set(['$', '¥', '€', '£'])
@@ -119,10 +120,17 @@ function chartFallback(node: JsonObject): JsonObject {
     ]
   })
   const { x } = spec
+  const isWaterfall = getString(spec.type) === 'waterfall'
+  if (isWaterfall && (spec.series.length !== 2 || series.length !== 2))
+    return fallback
   const forecast = forecastChartTypes.has(getString(spec.type))
     ? spec.forecast
     : undefined
   const groupKey = typeof spec.group === 'string' ? spec.group : ''
+  const laneKey = isWaterfall && typeof spec.lane === 'string' ? spec.lane : ''
+  const groupKeys = [...new Set([laneKey, groupKey])].filter(
+    (key) => key && key !== x,
+  )
   const refs = Array.isArray(spec.refs) ? spec.refs : []
   const rows = spec.data.slice(0, maxChartRows).filter(isJsonObject)
   // Preserve one slot for the last forecast-bearing period, even when the
@@ -156,18 +164,27 @@ function chartFallback(node: JsonObject): JsonObject {
   if (subtitle) children.push(createParagraphNode(subtitle))
   if (spec.data.length === 0) children.push(createParagraphNode('No data yet'))
   for (const row of rows) {
-    const group =
-      groupKey && groupKey !== x && Object.hasOwn(row, groupKey)
-        ? chartValue(row, groupKey)
-        : ''
+    const groups = groupKeys
+      .map((key) => chartValue(row, key))
+      .filter((value) => value !== '—')
     const category = chartValue(row, x)
-    const rowLabel =
-      group && group !== '—' ? `${category} [${group}]` : category
+    const rowLabel = groups.length
+      ? `${category} [${groups.join(' / ')}]`
+      : category
     const projection = chartForecastRow(forecast, row, x)
     children.push(
       createParagraphNode(
         `${rowLabel}: ${series
-          .map(({ key, label }) => {
+          .map(({ key, label }, index) => {
+            // Waterfall endpoints are absolute values. An explicit null end
+            // means unfinished; a missing end still renders as missing data.
+            if (
+              isWaterfall &&
+              index === 1 &&
+              Object.hasOwn(row, key) &&
+              row[key] === null
+            )
+              return `${label}: unfinished`
             const actual = `${label}: ${chartValue(row, key, unit)}`
             return projection && hasChartForecast(projection, key)
               ? `${actual} (forecast: ${chartValue(projection, key, unit)})`
